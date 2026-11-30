@@ -105,6 +105,10 @@ bool rgb_matrix_indicators_user(void) {
     return true;
 }
 
+bool get_hold_on_other_key_press(uint16_t keycode, keyrecord_t *record) {
+    return keycode == LT(1, KC_NO);
+}
+
 // RM_TOGG feedback: blink the spacebar LED white. On->off blinks once and disables afterwards; off->on enables, then blinks 3 times.
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     // Caps: hold = layer 1, tap = Ctrl+Space (terminal leader). LT() only takes basic keycodes.

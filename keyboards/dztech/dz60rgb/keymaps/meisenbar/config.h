@@ -32,3 +32,8 @@
 #undef ENABLE_RGB_MATRIX_SOLID_REACTIVE
 #undef ENABLE_RGB_MATRIX_SOLID_REACTIVE_SIMPLE
 #undef ENABLE_RGB_MATRIX_TYPING_HEATMAP
+
+// Caps (LT(1, KC_NO)) becomes the layer as soon as another key goes down, so fast umlauts don't misfire as Ctrl+Space.
+#define HOLD_ON_OTHER_KEY_PRESS_PER_KEY
+// Both shifts together: Caps Word (caps until the next space/punctuation).
+#define BOTH_SHIFTS_TURNS_ON_CAPS_WORD
