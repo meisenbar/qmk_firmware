@@ -53,9 +53,32 @@ uint16_t get_flow_tap_term(uint16_t keycode, keyrecord_t *record, uint16_t prev_
 }
 
 // Per-key colour overrides set by a host script over VIA's custom channel (RAM only).
-// SET:   [0x07, 0x00, 0x01, n, (led, r, g, b) * n]   CLEAR: [0x07, 0x00, 0x02]
+// SET:    [0x07, 0x00, 0x01, n, (led, r, g, b) * n]
+// CLEAR:  [0x07, 0x00, 0x02]   (also resets the effect to steady)
+// EFFECT: [0x07, 0x00, 0x03, effect, dur_hi, dur_lo]   effect 0 = steady, 1 = attention; dur in ms (big-endian), 0 = no auto-clear
 static uint8_t override_rgb[RGB_MATRIX_LED_COUNT][3];
 static uint8_t override_set[(RGB_MATRIX_LED_COUNT + 7) / 8];
+
+#define EFFECT_STEADY    0
+#define EFFECT_ATTENTION 1
+// Attention timings: capture burst (white flashes), then lock pulse (on, then off).
+#define CAPTURE_MS     360
+#define FLASH_MS       60
+#define LOCK_PERIOD_MS 320
+#define LOCK_ON_MS     240
+#define FLASH_R        160
+#define FLASH_G        255
+#define FLASH_B        255
+
+static uint8_t  override_effect;
+static uint16_t override_duration_ms;
+static uint32_t effect_start;
+
+static void clear_overrides(void) {
+    memset(override_set, 0, sizeof(override_set));
+    override_effect      = EFFECT_STEADY;
+    override_duration_ms = 0;
+}
 
 void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
     if (length < 3 || data[1] != id_custom_channel) {
@@ -77,7 +100,16 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             break;
         }
         case 0x02:
-            memset(override_set, 0, sizeof(override_set));
+            clear_overrides();
+            break;
+        case 0x03:
+            if (length < 6 || data[3] > EFFECT_ATTENTION) {
+                data[0] = id_unhandled;
+                return;
+            }
+            override_effect      = data[3];
+            override_duration_ms = (data[4] << 8) | data[5];
+            effect_start         = timer_read32();
             break;
         default:
             data[0] = id_unhandled;
@@ -91,11 +123,28 @@ static uint8_t  blink_count;
 static uint16_t blink_timer;
 
 bool rgb_matrix_indicators_user(void) {
-    uint8_t v = rgb_matrix_get_val();
-    for (uint8_t i = 0; i < RGB_MATRIX_LED_COUNT; i++) {
-        if (override_set[i / 8] & (1 << (i % 8))) {
-            rgb_matrix_set_color(i, override_rgb[i][0] * v / 255, override_rgb[i][1] * v / 255, override_rgb[i][2] * v / 255);
+    uint8_t  v       = rgb_matrix_get_val();
+    uint32_t elapsed = timer_elapsed32(effect_start);
+    bool     flash   = false;
+    bool     off     = false;
+    if (override_effect == EFFECT_ATTENTION) {
+        if (elapsed < CAPTURE_MS) {
+            flash = (elapsed % (2 * FLASH_MS)) < FLASH_MS;
+        } else {
+            off = ((elapsed - CAPTURE_MS) % LOCK_PERIOD_MS) >= LOCK_ON_MS;
         }
+    }
+    for (uint8_t i = 0; i < RGB_MATRIX_LED_COUNT; i++) {
+        if (!(override_set[i / 8] & (1 << (i % 8)))) continue;
+        uint8_t r = override_rgb[i][0], g = override_rgb[i][1], b = override_rgb[i][2];
+        if (flash) {
+            r = FLASH_R;
+            g = FLASH_G;
+            b = FLASH_B;
+        } else if (off) {
+            r = g = b = 0;
+        }
+        rgb_matrix_set_color(i, r * v / 255, g * v / 255, b * v / 255);
     }
     if (blink_active) {
         uint8_t led = g_led_config.matrix_co[4][5]; // spacebar
@@ -128,6 +177,7 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
 }
 
 void housekeeping_task_user(void) {
+    if (override_duration_ms && timer_elapsed32(effect_start) >= override_duration_ms) clear_overrides();
     if (blink_active && timer_elapsed(blink_timer) >= 2 * BLINK_MS * blink_count) {
         blink_active = false;
         if (blink_then_disable) rgb_matrix_disable();
