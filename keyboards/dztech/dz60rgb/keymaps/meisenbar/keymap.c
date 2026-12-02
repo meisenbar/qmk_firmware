@@ -46,11 +46,17 @@ const uint16_t PROGMEM keymaps[][MATRIX_ROWS][MATRIX_COLS] = {
     )
 };
 
-// Flow Tap, except right after Space: a word-initial capital needs RSFT_T(KC_SLSH) to hold.
-uint16_t get_flow_tap_term(uint16_t keycode, keyrecord_t *record, uint16_t prev_keycode) {
-    if (prev_keycode == KC_SPC) return 0;
-    if (is_flow_tap_key(keycode) && is_flow_tap_key(prev_keycode)) return FLOW_TAP_TERM;
-    return 0;
+// RSFT_T(KC_SLSH), decided when the next key goes down: a letter typed mid-word (the press before /
+// was a letter within MID_WORD_MS) is a roll like "and/or", so /. Anything else is Shift: ! ? : after a
+// word, capitals after Space, slow camelCase.
+#define MID_WORD_MS 150
+static uint16_t prev_press_keycode, prev_press_time;
+
+bool get_chordal_hold(uint16_t tap_hold_keycode, keyrecord_t *tap_hold_record, uint16_t other_keycode, keyrecord_t *other_record) {
+    if (tap_hold_keycode != RSFT_T(KC_SLSH)) return true;
+    bool mid_word = prev_press_keycode >= KC_A && prev_press_keycode <= KC_Z &&
+                    TIMER_DIFF_16(tap_hold_record->event.time, prev_press_time) < MID_WORD_MS;
+    return !(mid_word && other_keycode >= KC_A && other_keycode <= KC_Z);
 }
 
 // Per-key colour overrides set by a host script over VIA's custom channel (RAM only).
@@ -62,15 +68,15 @@ static uint8_t override_set[(RGB_MATRIX_LED_COUNT + 7) / 8];
 
 #define EFFECT_STEADY    0
 #define EFFECT_ATTENTION 1
+#define EFFECT_BREATHE   2
+// Breathe: one dark-bright-dark pulse per period (host sends duration = pulses * period).
+#define BREATHE_PERIOD_MS 1000
 // Attention timings: capture burst (white flashes), then lock pulse (on, then off).
 #define CAPTURE_MS     360
 #define FLASH_MS       60
 #define LOCK_PERIOD_MS 320
 #define LOCK_ON_MS     240
 #define FLASH_R        160
-#define EFFECT_BREATHE   2
-// Breathe: one dark-bright-dark pulse per period (host sends duration = pulses * period).
-#define BREATHE_PERIOD_MS 1000
 #define FLASH_G        255
 #define FLASH_B        255
 
@@ -131,21 +137,21 @@ bool rgb_matrix_indicators_user(void) {
     uint32_t elapsed = timer_elapsed32(effect_start);
     bool     flash   = false;
     bool     off     = false;
+    uint16_t level   = 255;
     if (override_effect == EFFECT_ATTENTION) {
         if (elapsed < CAPTURE_MS) {
             flash = (elapsed % (2 * FLASH_MS)) < FLASH_MS;
         } else {
             off = ((elapsed - CAPTURE_MS) % LOCK_PERIOD_MS) >= LOCK_ON_MS;
         }
-    uint16_t level   = 255;
     }
+    if (override_effect == EFFECT_BREATHE) level = sin8((uint8_t)((elapsed % BREATHE_PERIOD_MS) * 256 / BREATHE_PERIOD_MS) + 192);
     for (uint8_t i = 0; i < RGB_MATRIX_LED_COUNT; i++) {
         if (!(override_set[i / 8] & (1 << (i % 8)))) continue;
         uint8_t r = override_rgb[i][0], g = override_rgb[i][1], b = override_rgb[i][2];
         if (flash) {
             r = FLASH_R;
             g = FLASH_G;
-    if (override_effect == EFFECT_BREATHE) level = sin8((uint8_t)((elapsed % BREATHE_PERIOD_MS) * 256 / BREATHE_PERIOD_MS) + 192);
             b = FLASH_B;
         } else if (off) {
             r = g = b = 0;
@@ -167,6 +173,10 @@ bool get_hold_on_other_key_press(uint16_t keycode, keyrecord_t *record) {
 
 // RM_TOGG feedback: blink the spacebar LED white. On->off blinks once and disables afterwards; off->on enables, then blinks 3 times.
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
+    if (record->event.pressed) {
+        prev_press_keycode = keycode;
+        prev_press_time    = record->event.time;
+    }
     // Caps: hold = layer 1, tap = Ctrl+Space (terminal leader). LT() only takes basic keycodes.
     if (keycode == LT(1, KC_NO) && record->tap.count) {
         if (record->event.pressed) tap_code16(C(KC_SPC));

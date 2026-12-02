@@ -37,3 +37,5 @@
 #define HOLD_ON_OTHER_KEY_PRESS_PER_KEY
 // Both shifts together: Caps Word (caps until the next space/punctuation).
 #define BOTH_SHIFTS_TURNS_ON_CAPS_WORD
+// RSFT_T(KC_SLSH): tap vs Shift decided by the next key, see get_chordal_hold() in keymap.c.
+#define CHORDAL_HOLD
