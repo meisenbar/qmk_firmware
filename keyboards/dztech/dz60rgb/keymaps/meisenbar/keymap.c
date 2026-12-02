@@ -1,4 +1,5 @@
 #include QMK_KEYBOARD_H
+#include "lib/lib8tion/lib8tion.h"
 
 enum unicode_names {
     AUML,
@@ -55,7 +56,7 @@ uint16_t get_flow_tap_term(uint16_t keycode, keyrecord_t *record, uint16_t prev_
 // Per-key colour overrides set by a host script over VIA's custom channel (RAM only).
 // SET:    [0x07, 0x00, 0x01, n, (led, r, g, b) * n]
 // CLEAR:  [0x07, 0x00, 0x02]   (also resets the effect to steady)
-// EFFECT: [0x07, 0x00, 0x03, effect, dur_hi, dur_lo]   effect 0 = steady, 1 = attention; dur in ms (big-endian), 0 = no auto-clear
+// EFFECT: [0x07, 0x00, 0x03, effect, dur_hi, dur_lo]   effect 0 = steady, 1 = attention, 2 = breathe; dur in ms (big-endian), 0 = no auto-clear
 static uint8_t override_rgb[RGB_MATRIX_LED_COUNT][3];
 static uint8_t override_set[(RGB_MATRIX_LED_COUNT + 7) / 8];
 
@@ -67,6 +68,9 @@ static uint8_t override_set[(RGB_MATRIX_LED_COUNT + 7) / 8];
 #define LOCK_PERIOD_MS 320
 #define LOCK_ON_MS     240
 #define FLASH_R        160
+#define EFFECT_BREATHE   2
+// Breathe: one dark-bright-dark pulse per period (host sends duration = pulses * period).
+#define BREATHE_PERIOD_MS 1000
 #define FLASH_G        255
 #define FLASH_B        255
 
@@ -103,7 +107,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             clear_overrides();
             break;
         case 0x03:
-            if (length < 6 || data[3] > EFFECT_ATTENTION) {
+            if (length < 6 || data[3] > EFFECT_BREATHE) {
                 data[0] = id_unhandled;
                 return;
             }
@@ -133,6 +137,7 @@ bool rgb_matrix_indicators_user(void) {
         } else {
             off = ((elapsed - CAPTURE_MS) % LOCK_PERIOD_MS) >= LOCK_ON_MS;
         }
+    uint16_t level   = 255;
     }
     for (uint8_t i = 0; i < RGB_MATRIX_LED_COUNT; i++) {
         if (!(override_set[i / 8] & (1 << (i % 8)))) continue;
@@ -140,11 +145,13 @@ bool rgb_matrix_indicators_user(void) {
         if (flash) {
             r = FLASH_R;
             g = FLASH_G;
+    if (override_effect == EFFECT_BREATHE) level = sin8((uint8_t)((elapsed % BREATHE_PERIOD_MS) * 256 / BREATHE_PERIOD_MS) + 192);
             b = FLASH_B;
         } else if (off) {
             r = g = b = 0;
         }
-        rgb_matrix_set_color(i, r * v / 255, g * v / 255, b * v / 255);
+        uint32_t scale = (uint32_t)v * level;
+        rgb_matrix_set_color(i, r * scale / 65025, g * scale / 65025, b * scale / 65025);
     }
     if (blink_active) {
         uint8_t led = g_led_config.matrix_co[4][5]; // spacebar
