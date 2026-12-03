@@ -62,7 +62,7 @@ bool get_chordal_hold(uint16_t tap_hold_keycode, keyrecord_t *tap_hold_record, u
 // Per-key colour overrides set by a host script over VIA's custom channel (RAM only).
 // SET:    [0x07, 0x00, 0x01, n, (led, r, g, b) * n]
 // CLEAR:  [0x07, 0x00, 0x02]   (also resets the effect to steady)
-// EFFECT: [0x07, 0x00, 0x03, effect, dur_hi, dur_lo]   effect 0 = steady, 1 = attention, 2 = breathe; dur in ms (big-endian), 0 = no auto-clear
+// EFFECT: [0x07, 0x00, 0x03, effect, dur_hi, dur_lo, period_hi, period_lo]   effect 0 = steady, 1 = attention, 2 = breathe; dur and breathe period in ms (big-endian), dur 0 = no auto-clear, period 0 = default
 static uint8_t override_rgb[RGB_MATRIX_LED_COUNT][3];
 static uint8_t override_set[(RGB_MATRIX_LED_COUNT + 7) / 8];
 
@@ -70,7 +70,7 @@ static uint8_t override_set[(RGB_MATRIX_LED_COUNT + 7) / 8];
 #define EFFECT_ATTENTION 1
 #define EFFECT_BREATHE   2
 // Breathe: one dark-bright-dark pulse per period (host sends duration = pulses * period).
-#define BREATHE_PERIOD_MS 1000
+#define BREATHE_DEFAULT_PERIOD_MS 1000
 // Attention timings: capture burst (white flashes), then lock pulse (on, then off).
 #define CAPTURE_MS     360
 #define FLASH_MS       60
@@ -82,12 +82,14 @@ static uint8_t override_set[(RGB_MATRIX_LED_COUNT + 7) / 8];
 
 static uint8_t  override_effect;
 static uint16_t override_duration_ms;
+static uint16_t override_period_ms;
 static uint32_t effect_start;
 
 static void clear_overrides(void) {
     memset(override_set, 0, sizeof(override_set));
     override_effect      = EFFECT_STEADY;
     override_duration_ms = 0;
+    override_period_ms   = 0;
 }
 
 void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
@@ -119,6 +121,7 @@ void via_custom_value_command_kb(uint8_t *data, uint8_t length) {
             }
             override_effect      = data[3];
             override_duration_ms = (data[4] << 8) | data[5];
+            override_period_ms   = length >= 8 ? (data[6] << 8) | data[7] : 0;
             effect_start         = timer_read32();
             break;
         default:
@@ -145,7 +148,8 @@ bool rgb_matrix_indicators_user(void) {
             off = ((elapsed - CAPTURE_MS) % LOCK_PERIOD_MS) >= LOCK_ON_MS;
         }
     }
-    if (override_effect == EFFECT_BREATHE) level = sin8((uint8_t)((elapsed % BREATHE_PERIOD_MS) * 256 / BREATHE_PERIOD_MS) + 192);
+    uint16_t period  = override_period_ms ? override_period_ms : BREATHE_DEFAULT_PERIOD_MS;
+    if (override_effect == EFFECT_BREATHE) level = sin8((uint8_t)((elapsed % period) * 256 / period) + 192);
     for (uint8_t i = 0; i < RGB_MATRIX_LED_COUNT; i++) {
         if (!(override_set[i / 8] & (1 << (i % 8)))) continue;
         uint8_t r = override_rgb[i][0], g = override_rgb[i][1], b = override_rgb[i][2];
