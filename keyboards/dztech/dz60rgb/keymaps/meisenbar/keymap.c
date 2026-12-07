@@ -190,7 +190,7 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     if (record->event.pressed && !blink_active) {
         blink_then_disable = rgb_matrix_is_enabled();
         blink_count        = blink_then_disable ? 1 : 3;
-        if (!blink_then_disable) rgb_matrix_enable();
+        if (!blink_then_disable) rgb_matrix_enable_noeeprom();
         blink_active = true;
         blink_timer  = timer_read();
     }
@@ -201,11 +201,12 @@ void housekeeping_task_user(void) {
     if (override_duration_ms && timer_elapsed32(effect_start) >= override_duration_ms) clear_overrides();
     if (blink_active && timer_elapsed(blink_timer) >= 2 * BLINK_MS * blink_count) {
         blink_active = false;
-        if (blink_then_disable) rgb_matrix_disable();
+        if (blink_then_disable) rgb_matrix_disable_noeeprom();
     }
 }
 
-// Only the dark BLANK effect: undo any effect picked via VIA/qmk_hid on every boot.
+// Every boot: RGB on (toggle is RAM-only) and only the dark BLANK effect, undoing any effect picked via VIA/qmk_hid.
 void keyboard_post_init_user(void) {
+    rgb_matrix_enable_noeeprom();
     rgb_matrix_mode_noeeprom(RGB_MATRIX_CUSTOM_BLANK);
 }
