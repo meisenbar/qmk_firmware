@@ -182,9 +182,23 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
         prev_press_time    = record->event.time;
     }
     // Caps: hold = layer 1, tap = Ctrl+Space (terminal leader). LT() only takes basic keycodes.
-    if (keycode == LT(1, KC_NO) && record->tap.count) {
+    static bool caps_held;
+    if (keycode == LT(1, KC_NO)) {
+        if (!record->tap.count) {
+            caps_held = record->event.pressed;
+            return true;
+        }
         if (record->event.pressed) tap_code16(C(KC_SPC));
         return false;
+    }
+    // Caps + hjkl = leader + h/j/k/l. The right Fn (MO(1)) keeps the arrows.
+    if (caps_held && record->event.pressed) {
+        uint8_t letter = keycode == KC_LEFT ? KC_H : keycode == KC_DOWN ? KC_J : keycode == KC_UP ? KC_K : keycode == KC_RGHT ? KC_L : KC_NO;
+        if (letter != KC_NO) {
+            tap_code16(C(KC_SPC));
+            tap_code(letter);
+            return false;
+        }
     }
     if (keycode != RM_TOGG) return true;
     if (record->event.pressed && !blink_active) {
